@@ -253,7 +253,8 @@
         "wires": [
             [],
             [
-                "6001036b70836858"
+                "6001036b70836858",
+                "8f9894cf5bf4cf72"
             ],
             [
                 "d89bb7ed9400451f",
@@ -335,8 +336,8 @@
         "seg2": "50",
         "diff": false,
         "className": "",
-        "x": 960,
-        "y": 680,
+        "x": 1000,
+        "y": 660,
         "wires": []
     },
     {
@@ -697,7 +698,7 @@
         "type": "function",
         "z": "86c1cce0024c0f35",
         "name": "Sheet Hourly Average",
-        "func": "var oneHourAgo = Date.now() - (60 * 60 * 1000);\nvar rows = msg.payload;\n\nvar sumPM1 = 0;\nvar sumPM25 = 0;\nvar sumPM10 = 0;\nvar count = 0;\n\nrows.forEach(function (r) {\n\n    if (!r[0]) return;\n\n    var parts = r[0].split(\", \");\n    if (parts.length < 2) return;\n\n    var datePart = parts[0];\n    var timePart = parts[1];\n\n    var d = datePart.split(\"/\");\n    if (d.length < 3) return;\n\n    var day = parseInt(d[0]);\n    var month = parseInt(d[1]) - 1; // JS month เริ่มที่ 0\n    var year = parseInt(d[2]);\n\n    var tParts = timePart.split(\":\");\n    var hour = parseInt(tParts[0]);\n    var min = parseInt(tParts[1]);\n    var sec = parseInt(tParts[2]);\n\n    // สร้างเวลาแบบ local ตรง ๆ (ไม่ใช้ padStart ไม่ใช้ ISO)\n    var t = new Date(year, month, day, hour, min, sec).getTime();\n\n    if (t >= oneHourAgo) {\n\n        var pm1 = parseFloat(r[1]);\n        var pm25 = parseFloat(r[2]);\n        var pm10 = parseFloat(r[3]);\n\n        if (!isNaN(pm1) && !isNaN(pm25) && !isNaN(pm10)) {\n            sumPM1 += pm1;\n            sumPM25 += pm25;\n            sumPM10 += pm10;\n            count++;\n        }\n    }\n});\n\nvar avgPM1 = 0;\nvar avgPM25 = 0;\nvar avgPM10 = 0;\n\nif (count > 0) {\n    avgPM1 = sumPM1 / count;\n    avgPM25 = sumPM25 / count;\n    avgPM10 = sumPM10 / count;\n}\n\nmsg.payload = [\n    new Date().toLocaleString(\"th-TH\", { timeZone: \"Asia/Bangkok\" }),\n    Number(avgPM1.toFixed(2)),\n    Number(avgPM25.toFixed(2)),\n    Number(avgPM10.toFixed(2))\n];\n\nreturn msg;",
+        "func": "\nvar now = Date.now();\nvar oneHourAgo = now - (60 * 60 * 1000);\nvar rows = msg.payload;\n\nvar sumPM1 = 0;\nvar sumPM25 = 0;\nvar sumPM10 = 0;\nvar count = 0;\n\nrows.forEach(function (r) {\n    if (!r[0]) return;\n\n    var dateText = String(r[0]).trim();\n    var t;\n\n    // รองรับรูปแบบ yyyy-MM-dd HH:mm:ss (ค.ศ.)\n    var isoLike = dateText.match(\n        /^(\\d{4})-(\\d{1,2})-(\\d{1,2})[ T](\\d{1,2}):(\\d{1,2}):(\\d{1,2})$/\n    );\n\n    if (isoLike) {\n        var year = parseInt(isoLike[1]);\n        var month = parseInt(isoLike[2]) - 1;\n        var day = parseInt(isoLike[3]);\n        var hour = parseInt(isoLike[4]);\n        var min = parseInt(isoLike[5]);\n        var sec = parseInt(isoLike[6]);\n\n        t = new Date(year, month, day, hour, min, sec).getTime();\n\n    } else {\n        // รองรับรูปแบบ d/M/yyyy, HH:mm:ss\n        var parts = dateText.split(\", \");\n        if (parts.length < 2) return;\n\n        var d = parts[0].split(\"/\");\n        if (d.length < 3) return;\n\n        var day = parseInt(d[0]);\n        var month = parseInt(d[1]) - 1;\n        var year = parseInt(d[2]);\n\n        // ถ้าเป็น พ.ศ. ให้แปลงเป็น ค.ศ.\n        if (year > 2400) {\n            year -= 543;\n        }\n\n        var tp = parts[1].split(\":\");\n        if (tp.length < 3) return;\n\n        var hour = parseInt(tp[0]);\n        var min = parseInt(tp[1]);\n        var sec = parseInt(tp[2]);\n\n        t = new Date(year, month, day, hour, min, sec).getTime();\n    }\n\n    // เลือกเฉพาะข้อมูลในช่วง 1 ชั่วโมงล่าสุด\n    if (t >= oneHourAgo && t <= now) {\n        var pm1 = parseFloat(r[1]);\n        var pm25 = parseFloat(r[2]);\n        var pm10 = parseFloat(r[3]);\n\n        if (\n            !isNaN(pm1) &&\n            !isNaN(pm25) &&\n            !isNaN(pm10)\n        ) {\n            sumPM1 += pm1;\n            sumPM25 += pm25;\n            sumPM10 += pm10;\n            count++;\n        }\n    }\n});\n\nvar avgPM1 = count > 0 ? sumPM1 / count : 0;\nvar avgPM25 = count > 0 ? sumPM25 / count : 0;\nvar avgPM10 = count > 0 ? sumPM10 / count : 0;\n\nfunction formatCE(date) {\n    var day = String(date.getDate()).padStart(2, \"0\");\n    var month = String(date.getMonth() + 1).padStart(2, \"0\");\n    var year = date.getFullYear();\n\n    var hour = String(date.getHours()).padStart(2, \"0\");\n    var minute = String(date.getMinutes()).padStart(2, \"0\");\n    var second = String(date.getSeconds()).padStart(2, \"0\");\n\n    return day + \"/\" + month + \"/\" + year +\n        \", \" + hour + \":\" + minute + \":\" + second;\n}\n\nmsg.payload = [\n    formatCE(new Date()),\n    Number(avgPM1.toFixed(2)),\n    Number(avgPM25.toFixed(2)),\n    Number(avgPM10.toFixed(2))\n];\n\nnode.warn(\"Hourly count: \" + count);\n\nreturn msg;\n",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -832,7 +833,7 @@
         "type": "function",
         "z": "86c1cce0024c0f35",
         "name": "Create Daily Avg",
-        "func": "var rows = msg.payload;\n\nif (!Array.isArray(rows) || rows.length < 2) {\n    node.warn(\"No data\");\n    return null;\n}\n\nrows.shift(); // ลบ header\n\n// ===== หาเมื่อวาน (เวลาไทย) =====\nvar now = new Date();\nvar yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);\n\nvar sum1 = 0, sum25 = 0, sum10 = 0, count = 0;\n\nrows.forEach(function (r) {\n\n    if (!r[0]) return;\n\n    var parts = r[0].split(\", \");\n    if (parts.length < 2) return;\n\n    var datePart = parts[0];\n    var timePart = parts[1];\n\n    var dmy = datePart.split(\"/\");\n    if (dmy.length < 3) return;\n\n    var day = parseInt(dmy[0]);\n    var month = parseInt(dmy[1]) - 1;\n    var year = parseInt(dmy[2]);\n\n    var dateObj = new Date(year, month, day);\n\n    if (\n        dateObj.getFullYear() === yesterday.getFullYear() &&\n        dateObj.getMonth() === yesterday.getMonth() &&\n        dateObj.getDate() === yesterday.getDate()\n    ) {\n        sum1 += Number(r[1]) || 0;\n        sum25 += Number(r[2]) || 0;\n        sum10 += Number(r[3]) || 0;\n        count++;\n    }\n});\n\nif (count === 0) {\n    node.warn(\"No data for yesterday\");\n    return null;\n}\n\nmsg.payload = [[\n    yesterday.toLocaleDateString(\"sv-SE\", { timeZone: \"Asia/Bangkok\" }),\n    Number((sum1 / count).toFixed(1)),\n    Number((sum25 / count).toFixed(1)),\n    Number((sum10 / count).toFixed(1))\n]];\n\nnode.warn(\"Daily summary created\");\nreturn msg;",
+        "func": "\nvar rows = msg.payload;\n\nif (!Array.isArray(rows) || rows.length < 2) {\n    node.warn(\"No data\");\n    return null;\n}\n\nrows.shift(); // ลบ header\n\n// ===== หาเมื่อวาน =====\nvar now = new Date();\nvar yesterday = new Date(\n    now.getFullYear(),\n    now.getMonth(),\n    now.getDate() - 1\n);\n\nvar sum1 = 0, sum25 = 0, sum10 = 0, count = 0;\n\nrows.forEach(function (r) {\n\n    if (!r[0]) return;\n\n    var parts = String(r[0]).split(\", \");\n    if (parts.length < 2) return;\n\n    var datePart = parts[0];\n\n    var dmy = datePart.split(\"/\");\n    if (dmy.length < 3) return;\n\n    var day = parseInt(dmy[0]);\n    var month = parseInt(dmy[1]) - 1;\n    var year = parseInt(dmy[2]);\n\n    // แปลง พ.ศ. เป็น ค.ศ.\n    if (year > 2400) {\n        year -= 543;\n    }\n\n    var dateObj = new Date(year, month, day);\n\n    if (\n        dateObj.getFullYear() === yesterday.getFullYear() &&\n        dateObj.getMonth() === yesterday.getMonth() &&\n        dateObj.getDate() === yesterday.getDate()\n    ) {\n        sum1 += Number(r[1]) || 0;\n        sum25 += Number(r[2]) || 0;\n        sum10 += Number(r[3]) || 0;\n        count++;\n    }\n});\n\nif (count === 0) {\n    node.warn(\"No data for yesterday\");\n    return null;\n}\n\n// ===== สร้างวันที่ ค.ศ. รูปแบบ dd/MM/yyyy =====\nvar day = String(yesterday.getDate()).padStart(2, \"0\");\nvar month = String(yesterday.getMonth() + 1).padStart(2, \"0\");\nvar year = yesterday.getFullYear();\n\nvar dailyDate = day + \"/\" + month + \"/\" + year;\n\nmsg.payload = [[\n    dailyDate,\n    Number((sum1 / count).toFixed(1)),\n    Number((sum25 / count).toFixed(1)),\n    Number((sum10 / count).toFixed(1))\n]];\n\nnode.warn(\"Daily summary created\");\nreturn msg;\n",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -1043,8 +1044,24 @@
         "complete": "false",
         "statusVal": "",
         "statusType": "auto",
-        "x": 1040,
+        "x": 1060,
         "y": 300,
+        "wires": []
+    },
+    {
+        "id": "8f9894cf5bf4cf72",
+        "type": "debug",
+        "z": "86c1cce0024c0f35",
+        "name": "debug 2",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 900,
+        "y": 600,
         "wires": []
     }
 ]
